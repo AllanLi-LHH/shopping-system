@@ -1,0 +1,111 @@
+package com.ecommerce.payment.service;
+
+import com.ecommerce.common.event.PaymentEvent;
+import com.ecommerce.payment.dto.PaymentRequest;
+import com.ecommerce.payment.dto.PaymentResponse;
+import com.ecommerce.payment.entity.Payment;
+import com.ecommerce.payment.repository.PaymentRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.kafka.core.KafkaTemplate;
+
+import java.math.BigDecimal;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class PaymentServiceTest {
+
+    @Mock
+    private PaymentRepository paymentRepository;
+
+    @Mock
+    private KafkaTemplate<String, PaymentEvent> kafkaTemplate;
+
+    @InjectMocks
+    private PaymentService paymentService;
+
+    private Payment payment;
+    private PaymentRequest paymentRequest;
+
+    @BeforeEach
+    void setUp() {
+        paymentRequest = PaymentRequest.builder()
+                .orderId("order1")
+                .amount(new BigDecimal("199.98"))
+                .paymentMethod("CREDIT_CARD")
+                .idempotencyKey("key123")
+                .build();
+
+        payment = Payment.builder()
+                .id("payment1")
+                .orderId("order1")
+                .userId("user1")
+                .idempotencyKey("key123")
+                .amount(new BigDecimal("199.98"))
+                .status("COMPLETED")
+                .paymentMethod("CREDIT_CARD")
+                .build();
+    }
+
+    @Test
+    void testSubmitPayment_Success() {
+        when(paymentRepository.findByIdempotencyKey(anyString())).thenReturn(Optional.empty());
+        when(paymentRepository.save(any(Payment.class))).thenReturn(payment);
+
+        PaymentResponse response = paymentService.submitPayment("user1", paymentRequest);
+
+        assertNotNull(response);
+        assertEquals("order1", response.getOrderId());
+        verify(paymentRepository, times(2)).save(any(Payment.class));
+    }
+
+    @Test
+    void testSubmitPayment_Idempotent() {
+        when(paymentRepository.findByIdempotencyKey(anyString())).thenReturn(Optional.of(payment));
+
+        PaymentResponse response = paymentService.submitPayment("user1", paymentRequest);
+
+        assertNotNull(response);
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void testGetPaymentById_Success() {
+        when(paymentRepository.findById(anyString())).thenReturn(Optional.of(payment));
+
+        PaymentResponse response = paymentService.getPaymentById("payment1");
+
+        assertNotNull(response);
+        assertEquals("payment1", response.getId());
+    }
+
+    @Test
+    void testRefundPayment_Success() {
+        when(paymentRepository.findByIdempotencyKey(anyString())).thenReturn(Optional.empty());
+        when(paymentRepository.findById(anyString())).thenReturn(Optional.of(payment));
+        when(paymentRepository.save(any(Payment.class))).thenReturn(payment);
+
+        PaymentResponse response = paymentService.refundPayment("payment1", "refund-key123");
+
+        assertNotNull(response);
+        verify(paymentRepository, times(1)).save(any(Payment.class));
+    }
+
+    @Test
+    void testRefundPayment_NotCompleted() {
+        payment.setStatus("PENDING");
+        when(paymentRepository.findById(anyString())).thenReturn(Optional.of(payment));
+
+        assertThrows(RuntimeException.class, 
+            () -> paymentService.refundPayment("payment1", "refund-key123"));
+    }
+}

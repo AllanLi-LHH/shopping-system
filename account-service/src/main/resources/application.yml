@@ -1,0 +1,94 @@
+# ========================================
+# 服务器配置
+# ========================================
+server:
+  port: 8081  # 服务运行端口
+
+# ========================================
+# Spring 应用配置
+# ========================================
+spring:
+  application:
+    name: account-service  # 服务名称，用于服务注册和发现
+  
+  # ========================================
+  # 数据源配置
+  # ========================================
+  datasource:
+    url: jdbc:mysql://38.55.129.239:3306/account_db?createDatabaseIfNotExist=true  # MySQL 数据库连接地址，自动创建数据库
+    username: root  # 数据库用户名
+    password: MyStrongPassword123!  # 数据库密码
+    driver-class-name: com.mysql.cj.jdbc.Driver  # MySQL 驱动类
+  
+  # ========================================
+  # JPA/Hibernate 配置
+  # ========================================
+  jpa:
+    hibernate:
+      ddl-auto: update  # 自动更新数据库表结构（开发环境使用，生产环境建议使用 validate）
+    show-sql: true  # 在控制台显示 SQL 语句
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect  # MySQL 方言
+        format_sql: true  # 格式化输出的 SQL 语句
+
+  # ========================================
+  # Spring Cloud 配置
+  # ========================================
+  cloud:
+    # Consul 服务注册与发现
+    consul:
+      host: 38.55.129.239  # Consul 服务器地址
+      port: 8500  # Consul 服务器端口
+      discovery:
+        enabled: true  # 启用服务发现
+        register: true  # 启用服务注册
+        register-health-check: true  # 启用健康检查注册
+        instance-id: ${spring.application.name}-01  # 服务实例唯一标识
+        service-name: ${spring.application.name}  # 在 Consul 中注册的服务名
+        port: 8081  # 向 Consul 注册的服务端口
+        prefer-ip-address: true  # 优先使用 IP 地址而非主机名进行注册
+        ip-address: ${spring.cloud.client.ip-address}  # 注册到 Consul 的 IP 地址，由 Spring Cloud 自动检测
+        heartbeat:
+          enabled: true  # 启用心跳检测
+          ttl: 30s  # 心跳超时时间，30秒内未收到心跳则认为服务不健康
+          interval-ratio: 0.5  # 心跳间隔比率，实际间隔 = ttl * interval-ratio = 15秒
+
+# ========================================
+# Eureka 配置（已禁用，使用 Consul 替代）
+# ========================================
+# eureka:
+#   client:
+#     enabled: false  # 暂时禁用 Eureka，使用 Consul
+#     service-url:
+#       defaultZone: http://service-registry:8761/eureka/
+#     fetch-registry: true
+#     register-with-eureka: true
+    
+# ========================================
+# JWT 配置
+# ========================================
+jwt:
+  secret: mySecretKeyForJWTTokenGenerationAndValidation12345678901234567890  # JWT 签名密钥（生产环境应使用环境变量）
+  expiration: 86400000  # JWT 过期时间（毫秒），86400000ms = 24小时
+
+# ========================================
+# SpringDoc / Swagger 配置
+# ========================================
+springdoc:
+  api-docs:
+    path: /v3/api-docs  # OpenAPI 3.0 文档访问路径
+  swagger-ui:
+    path: /swagger-ui.html  # Swagger UI 界面访问路径
+
+# ========================================
+# Actuator 监控配置（用于 Consul 健康检查）
+# ========================================
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics  # 暴露的监控端点：健康检查、服务信息、性能指标
+  endpoint:
+    health:
+      show-details: always  # 总是显示健康检查详细信息

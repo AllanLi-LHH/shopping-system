@@ -1,0 +1,163 @@
+package com.ecommerce.order.service;
+
+import com.ecommerce.common.dto.ApiResponse;
+import com.ecommerce.common.event.OrderEvent;
+import com.ecommerce.order.client.ItemDTO;
+import com.ecommerce.order.client.ItemServiceClient;
+import com.ecommerce.order.dto.OrderItemDTO;
+import com.ecommerce.order.dto.OrderRequest;
+import com.ecommerce.order.dto.OrderResponse;
+import com.ecommerce.order.entity.Order;
+import com.ecommerce.order.repository.OrderRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.web.client.RestTemplate;
+
+import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class OrderServiceTest {
+
+    @Mock
+    private OrderRepository orderRepository;
+
+    @Mock
+    private ItemServiceClient itemServiceClient;
+
+    @Mock
+    private RestTemplate restTemplate;
+
+    @Mock
+    private KafkaTemplate<String, OrderEvent> kafkaTemplate;
+
+    @InjectMocks
+    private OrderService orderService;
+
+    private Order order;
+    private OrderRequest orderRequest;
+    private ItemDTO itemDTO;
+
+    @BeforeEach
+    void setUp() {
+        itemDTO = ItemDTO.builder()
+                .id("item1")
+                .name("Test Item")
+                .unitPrice(new BigDecimal("99.99"))
+                .availableQuantity(100)
+                .build();
+
+        OrderItemDTO orderItemDTO = OrderItemDTO.builder()
+                .itemId("item1")
+                .quantity(2)
+                .build();
+
+        orderRequest = OrderRequest.builder()
+                .items(Arrays.asList(orderItemDTO))
+                .shippingAddress("123 Main St")
+                .billingAddress("123 Main St")
+                .build();
+
+        order = Order.builder()
+                .id("order1")
+                .userId("user1")
+                .status("ORDER_CREATED")
+                .totalAmount(new BigDecimal("199.98"))
+                .shippingAddress("123 Main St")
+                .billingAddress("123 Main St")
+                .build();
+    }
+
+    @Test
+    void testCreateOrder_Success() {
+        ApiResponse<ItemDTO> itemResponse = ApiResponse.success(itemDTO);
+        when(itemServiceClient.getItem(anyString())).thenReturn(itemResponse);
+        when(orderRepository.save(any(Order.class))).thenReturn(order);
+
+        OrderResponse response = orderService.createOrder("user1", orderRequest);
+
+        assertNotNull(response);
+        assertEquals("user1", response.getUserId());
+        verify(orderRepository, times(1)).save(any(Order.class));
+        verify(kafkaTemplate, times(1)).send(anyString(), any(OrderEvent.class));
+    }
+
+    @Test
+    void testCreateOrder_InsufficientInventory() {
+        itemDTO.setAvailableQuantity(1);
+        ApiResponse<ItemDTO> itemResponse = ApiResponse.success(itemDTO);
+        when(itemServiceClient.getItem(anyString())).thenReturn(itemResponse);
+
+        assertThrows(RuntimeException.class, () -> orderService.createOrder("user1", orderRequest));
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void testGetOrderById_Success() {
+        when(orderRepository.findById(anyString())).thenReturn(Optional.of(order));
+
+        OrderResponse response = orderService.getOrderById("order1");
+
+        assertNotNull(response);
+        assertEquals("order1", response.getId());
+    }
+
+    @Test
+    void testGetOrderById_NotFound() {
+        when(orderRepository.findById(anyString())).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class, () -> orderService.getOrderById("order1"));
+    }
+
+    @Test
+    void testCancelOrder_Success() {
+        when(orderRepository.findById(anyString())).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenReturn(order);
+
+        orderService.cancelOrder("order1");
+
+        verify(orderRepository, times(1)).save(any(Order.class));
+        verify(kafkaTemplate, times(1)).send(anyString(), any(OrderEvent.class));
+    }
+
+    @Test
+    void testCancelOrder_CompletedOrder() {
+        order.setStatus("ORDER_COMPLETED");
+        when(orderRepository.findById(anyString())).thenReturn(Optional.of(order));
+
+        assertThrows(RuntimeException.class, () -> orderService.cancelOrder("order1"));
+        verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void testGetOrdersByUserId() {
+        when(orderRepository.findByUserId(anyString())).thenReturn(Arrays.asList(order));
+
+        List<OrderResponse> orders = orderService.getOrdersByUserId("user1");
+
+        assertNotNull(orders);
+        assertEquals(1, orders.size());
+    }
+
+    @Test
+    void testUpdateOrderStatus() {
+        when(orderRepository.findById(anyString())).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenReturn(order);
+
+        orderService.updateOrderStatus("order1", "ORDER_PAID");
+
+        verify(orderRepository, times(1)).save(any(Order.class));
+    }
+}

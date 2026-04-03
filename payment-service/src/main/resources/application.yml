@@ -1,0 +1,52 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: jdbc:postgresql://postgres:5432/payment_db
+    username: postgres
+    password: postgres123
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        "[dialect]": org.hibernate.dialect.PostgreSQLDialect
+        "[format_sql]": true
+  kafka:
+    bootstrap-servers: 38.55.129.239:9092
+  cloud:
+    consul:
+      host: 38.55.129.239
+      port: 8500
+      discovery:
+        enabled: true  # 启用服务发现
+        register: true  # 启用服务注册
+        register-health-check: true  # 启用健康检查注册
+        instance-id: ${spring.application.name}-01  # 服务实例唯一标识
+        service-name: ${spring.application.name}  # 在 Consul 中注册的服务名
+        port: 8084  # 向 Consul 注册的服务端口
+        prefer-ip-address: true  # 优先使用 IP 地址而非主机名进行注册
+        ip-address: ${spring.cloud.client.ip-address}  # 注册到 Consul 的 IP 地址，由 Spring Cloud 自动检测
+        heartbeat:
+          enabled: true  # 启用心跳检测
+          ttl: 30s  # 心跳超时时间，30秒内未收到心跳则认为服务不健康
+          interval-ratio: 0.5  # 心跳间隔比率，实际间隔 = ttl * interval-ratio = 15秒
+
+
+#eureka:
+#  client:
+#    service-url:
+#      defaultZone: http://service-registry:8761/eureka/
+#    fetch-registry: true
+#    register-with-eureka: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html

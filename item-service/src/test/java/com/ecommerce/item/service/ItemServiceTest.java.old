@@ -1,0 +1,152 @@
+package com.ecommerce.item.service;
+
+import com.ecommerce.common.event.InventoryEvent;
+import com.ecommerce.item.dto.InventoryUpdateRequest;
+import com.ecommerce.item.dto.ItemRequest;
+import com.ecommerce.item.dto.ItemResponse;
+import com.ecommerce.item.entity.Item;
+import com.ecommerce.item.repository.ItemRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.kafka.core.KafkaTemplate;
+
+import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class ItemServiceTest {
+
+    @Mock
+    private ItemRepository itemRepository;
+
+    @Mock
+    private KafkaTemplate<String, InventoryEvent> kafkaTemplate;
+
+    @InjectMocks
+    private ItemService itemService;
+
+    private Item item;
+    private ItemRequest itemRequest;
+
+    @BeforeEach
+    void setUp() {
+        itemRequest = ItemRequest.builder()
+                .name("Test Item")
+                .description("Test Description")
+                .unitPrice(new BigDecimal("99.99"))
+                .upc("123456789")
+                .category("Electronics")
+                .availableQuantity(100)
+                .build();
+
+        item = Item.builder()
+                .id("item1")
+                .name("Test Item")
+                .description("Test Description")
+                .unitPrice(new BigDecimal("99.99"))
+                .upc("123456789")
+                .category("Electronics")
+                .availableQuantity(100)
+                .reservedQuantity(0)
+                .build();
+    }
+
+    @Test
+    void testCreateItem_Success() {
+        when(itemRepository.save(any(Item.class))).thenReturn(item);
+
+        ItemResponse response = itemService.createItem(itemRequest);
+
+        assertNotNull(response);
+        assertEquals("Test Item", response.getName());
+        assertEquals(new BigDecimal("99.99"), response.getUnitPrice());
+        verify(itemRepository, times(1)).save(any(Item.class));
+    }
+
+    @Test
+    void testGetItemById_Success() {
+        when(itemRepository.findById(anyString())).thenReturn(Optional.of(item));
+
+        ItemResponse response = itemService.getItemById("item1");
+
+        assertNotNull(response);
+        assertEquals("Test Item", response.getName());
+    }
+
+    @Test
+    void testGetItemById_NotFound() {
+        when(itemRepository.findById(anyString())).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class, () -> itemService.getItemById("item1"));
+    }
+
+    @Test
+    void testGetAllItems() {
+        when(itemRepository.findAll()).thenReturn(Arrays.asList(item));
+
+        List<ItemResponse> items = itemService.getAllItems();
+
+        assertNotNull(items);
+        assertEquals(1, items.size());
+    }
+
+    @Test
+    void testUpdateInventory_Reserve_Success() {
+        InventoryUpdateRequest request = InventoryUpdateRequest.builder()
+                .operation("RESERVE")
+                .quantity(10)
+                .orderId("order1")
+                .build();
+
+        when(itemRepository.findById(anyString())).thenReturn(Optional.of(item));
+        when(itemRepository.save(any(Item.class))).thenReturn(item);
+
+        ItemResponse response = itemService.updateInventory("item1", request);
+
+        assertNotNull(response);
+        verify(kafkaTemplate, times(1)).send(anyString(), any(InventoryEvent.class));
+    }
+
+    @Test
+    void testUpdateInventory_InsufficientStock() {
+        InventoryUpdateRequest request = InventoryUpdateRequest.builder()
+                .operation("RESERVE")
+                .quantity(200)
+                .orderId("order1")
+                .build();
+
+        when(itemRepository.findById(anyString())).thenReturn(Optional.of(item));
+
+        assertThrows(RuntimeException.class, () -> itemService.updateInventory("item1", request));
+    }
+
+    @Test
+    void testSearchItems() {
+        when(itemRepository.searchByName(anyString())).thenReturn(Arrays.asList(item));
+
+        List<ItemResponse> items = itemService.searchItems("Test");
+
+        assertNotNull(items);
+        assertEquals(1, items.size());
+    }
+
+    @Test
+    void testDeleteItem() {
+        doNothing().when(itemRepository).deleteById(anyString());
+
+        itemService.deleteItem("item1");
+
+        verify(itemRepository, times(1)).deleteById("item1");
+    }
+}
